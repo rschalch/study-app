@@ -87,3 +87,130 @@ aside .sub .mv{width:auto;padding:2px 6px;color:var(--muted);font-size:12px}
 .link{background:none;border:0;color:var(--muted);cursor:pointer;font:inherit;font-size:12px;padding:2px 4px}
 .link:hover{color:var(--bad)}
 .ed-q select{border:1px solid var(--border);background:var(--bg);color:var(--fg);border-radius:6px;font-size:12px;padding:2px 4px}
+.search{border:1px solid var(--border);border-radius:8px;padding:6px 10px;font:inherit;background:var(--bg);color:var(--fg);width:240px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.chips button{border:1px solid var(--border);background:none;color:var(--fg);border-radius:999px;padding:3px 11px;font:inherit;font-size:13px;cursor:pointer;display:flex;gap:6px;align-items:center}
+.chips button.active{border-color:var(--accent);background:var(--soft)}
+.chips select{border:1px solid var(--border);background:var(--bg);color:var(--fg);border-radius:999px;padding:3px 9px;font:inherit;font-size:13px}
+.entry{border-bottom:1px solid var(--border);padding:12px 2px}
+.entry .eh{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted);margin-bottom:4px}
+.entry .q{font-weight:600;font-size:14px;border:0;padding:0}
+.entry .a{font-size:14px;margin:4px 0}
+.entry .n{font-size:13px;color:var(--muted)}
+.doc-list{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.md h1,.md h2,.md h3,.md h4{text-transform:none;letter-spacing:0;color:var(--fg)}
+.md h1{font-size:20px}.md h2{font-size:17px}.md h3{font-size:15px}
+.dot.forgot,.dot.partial_with_help{background:var(--warn)}.dot.other{background:var(--muted)}
+
+/* Progress charts */
+:root{--g-right:#22c55e;--g-right_with_caveat:#14b8a6;--g-right_with_help:#0ea5e9;--g-partial:#f59e0b;--g-partial_with_help:#fb923c;
+--g-wrong:#ef4444;--g-forgot:#ec4899;--g-didnt_know:#8b5cf6;--g-no_answer:#94a3b8;--g-other:#64748b;--g-not_asked:var(--soft)}
+.hero{display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;gap:14px;margin-bottom:18px}
+.tile{border-radius:16px;padding:18px;color:#fff;position:relative;overflow:hidden;min-height:118px}
+.tile b{display:block;font-size:30px;font-weight:700;line-height:1.1}
+.tile span{font-size:13px;opacity:.9}
+.tile small{display:block;font-size:12px;opacity:.85;margin-top:6px}
+.tile svg.bg{position:absolute;right:-10px;bottom:-14px;opacity:.22}
+.t1{background:linear-gradient(135deg,#6366f1,#8b5cf6)}.t2{background:linear-gradient(135deg,#10b981,#14b8a6)}
+.t3{background:linear-gradient(135deg,#f59e0b,#f97316)}.t4{background:linear-gradient(135deg,#ec4899,#ef4444)}
+.tile.ring{display:flex;gap:16px;align-items:center}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.donut-wrap{display:flex;gap:20px;align-items:center}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted);margin-top:8px}
+.legend i,.sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.ladder-row{display:grid;grid-template-columns:96px 1fr 70px;gap:10px;align-items:center;margin:12px 0;font-size:13px}
+.stack{display:flex;height:16px;border-radius:8px;overflow:hidden;background:var(--soft)}
+.stack i{display:block;height:100%;transition:width .6s ease}
+.heat{display:grid;gap:4px;font-size:12px}
+.heat .c{border-radius:7px;padding:7px 4px;text-align:center;font-weight:600}
+.heat .h{color:var(--muted);text-align:center;font-weight:600;padding:4px}
+.heat .n{padding:7px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.subj-row{display:grid;grid-template-columns:190px 1fr 92px;gap:12px;align-items:center;margin:9px 0;font-size:13px}
+.subj-row .lvl{font-size:11px;border-radius:999px;padding:1px 8px;text-align:center;color:#fff}
+svg text{fill:var(--muted);font-size:11px}
+@media (max-width:820px){.hero,.grid2{grid-template-columns:1fr 1fr}}
+
+/* Progress uses the full width: two dashboard rows instead of a long column */
+main:has(#progress.active){max-width:1500px}
+.pg-grid{display:grid;gap:16px;grid-template-columns:repeat(12,1fr);grid-template-areas:
+ "donut donut donut donut ladder ladder ladder weeks weeks weeks weeks weeks"
+ "heat heat heat heat heat heat bars bars bars bars bars bars"}
+.pg-grid .card{margin:0;padding:16px 18px}
+.a-donut{grid-area:donut}.a-ladder{grid-area:ladder}.a-weeks{grid-area:weeks}.a-heat{grid-area:heat}.a-bars{grid-area:bars}
+.hero{margin-bottom:16px}
+.donut-wrap{gap:14px}
+.heat{gap:3px}.heat .c{padding:4px 3px}.heat .n{padding:4px 6px}
+.subj-row{grid-template-columns:170px 1fr 84px;margin:0;height:24.5px}
+.ladder-row{grid-template-columns:84px 1fr 54px;margin:16px 0}
+@media (max-width:1180px){.pg-grid{grid-template-areas:"donut donut donut donut donut donut ladder ladder ladder ladder ladder ladder" "weeks weeks weeks weeks weeks weeks weeks weeks weeks weeks weeks weeks" "heat heat heat heat heat heat bars bars bars bars bars bars"}}
+@media (max-width:820px){.pg-grid{grid-template-areas:"donut donut donut donut donut donut donut donut donut donut donut donut" "ladder ladder ladder ladder ladder ladder ladder ladder ladder ladder ladder ladder" "weeks weeks weeks weeks weeks weeks weeks weeks weeks weeks weeks weeks" "heat heat heat heat heat heat heat heat heat heat heat heat" "bars bars bars bars bars bars bars bars bars bars bars bars"}}
+
+/* Subject rows: one line per subject; long names end with … (full name on hover) */
+.subj-row{height:auto;min-height:26px;margin:4px 0}
+.subj-row > span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.subj-row .lvl{line-height:18px}
+
+/* Progress: full window width, never a horizontal scrollbar */
+main:has(#progress.active){max-width:none;width:100%;padding-left:24px;padding-right:24px}
+#progress{min-width:0;overflow-x:hidden}
+.pg-grid > *,.hero > *{min-width:0}
+#pg-weeks svg{display:block;width:100%;height:auto}
+.heat{min-width:0}
+
+/* Header wraps on narrow windows instead of pushing the page sideways */
+header{flex-wrap:wrap;row-gap:6px;gap:16px}
+nav{flex-wrap:wrap}
+.model-label,.claude{white-space:nowrap}
+
+/* Every screen except Practice uses the full window width (no sideways scroll) */
+main:not(:has(#practice.active)){max-width:none;width:100%;padding-left:24px;padding-right:24px}
+#practice{max-width:880px;margin:0 auto}
+.view{min-width:0}
+.split > *{min-width:0}
+.split{grid-template-columns:260px minmax(0,1fr)}
+textarea,input,select{max-width:100%}
+textarea.code{overflow-x:auto}
+.md pre{max-width:100%}
+.md table{display:block;overflow-x:auto}
+.entry,.q,.ed-q,.attempt{overflow-wrap:break-word}
+/* Settings: cards side by side on wide windows */
+#settings.active{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:18px;align-items:start}
+#settings .settings-bar{grid-column:1/-1}
+#settings .card{margin:0}
+/* Journal answers: two columns when there is room */
+@media (min-width:1500px){#journal.active #jr-body:has(.entry){display:grid;grid-template-columns:1fr 1fr;column-gap:28px}}
+
+/* Settings rows: labels never wrap; values stay on one line.
+   A long path shows its end ("…/data/study.json"); hover shows the whole path. */
+.field > span:first-child{white-space:nowrap;flex:none}
+.field > :last-child{min-width:0}
+#data-file{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left;max-width:100%}
+.entry,.q,.ed-q,.attempt,.md{word-break:keep-all}
+.md code{white-space:nowrap}
+
+/* Notebook */
+.nb-bar{flex-wrap:wrap;position:static}
+.nb-pin{display:flex;gap:6px;align-items:center;font-size:13px;white-space:nowrap}
+#nb-subject,.nb-meta select{border:1px solid var(--border);background:var(--bg);color:var(--fg);border-radius:8px;padding:6px 9px;font:inherit;font-size:13px}
+.nb-grid{columns:320px;column-gap:16px}
+.nb-card{break-inside:avoid;margin:0 0 16px;background:var(--card);border:1px solid var(--border);border-top:5px solid var(--nb,var(--accent));
+  border-radius:14px;padding:14px 16px;cursor:pointer;transition:transform .12s ease,box-shadow .12s ease}
+.nb-card:hover{transform:translateY(-2px);box-shadow:0 6px 18px rgba(0,0,0,.08)}
+.nb-card h4{margin:0 0 6px;font-size:15px;display:flex;gap:6px;align-items:baseline}
+.nb-card h4 span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nb-card .md{font-size:13px;max-height:220px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 80%,transparent)}
+.nb-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}
+.nb-tag{font-size:11px;border-radius:999px;padding:1px 8px;white-space:nowrap;color:#fff;background:var(--nb,var(--accent))}
+.nb-tag.soft{background:var(--soft);color:var(--muted)}
+.nb-empty{border:2px dashed var(--border);border-radius:14px;padding:40px;text-align:center;color:var(--muted)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:10;padding:24px}
+.modal[hidden]{display:none}
+.modal-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:20px 22px;width:min(1100px,100%);max-height:calc(100vh - 48px);overflow:auto}
+.nb-meta{display:flex;gap:8px;align-items:center;margin:8px 0 12px;flex-wrap:wrap}
+.nb-edit{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.nb-edit textarea{min-height:340px;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}
+.nb-preview{border:1px solid var(--border);border-radius:10px;padding:10px 14px;min-height:340px;overflow:auto;background:var(--bg)}
+.row .sp{flex:1}
+@media (max-width:820px){.nb-edit{grid-template-columns:1fr}}
+.nb-empty{column-span:all;break-inside:avoid}
+.nb-grid:has(.nb-empty){columns:auto}

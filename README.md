@@ -22,10 +22,14 @@ Answers are graded by Claude through the official Claude Code CLI, using your ow
 
 ```
 uv sync
-uv run uvicorn study_app.main:app --host 127.0.0.1 --port 8770
+scripts/make_launcher.sh
 ```
 
-Open http://127.0.0.1:8770. On the first run `data/study.json` is created from `data/example.json`.
+This creates **Study App** in `~/Applications`. Double-click it: it starts the server if needed and opens
+http://127.0.0.1:8770. The server log is `~/Library/Logs/study-app.log`.
+
+Without the launcher: `uv run uvicorn study_app.main:app --host 127.0.0.1 --port 8770`.
+On the first run `data/study.json` is created from `data/example.json`.
 
 ## Data format
 
@@ -36,7 +40,7 @@ The simplest file is subject > level > question:
 ```
 
 A question may also be an object with `question`, `grade`, `date`, `notes` and `history`.
-Your own `data/study.json`, its backups and exports are ignored by git.
+Your own `data/study.json` and its backups are ignored by git.
 
 ## Tests
 

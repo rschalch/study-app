@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from fastapi import Body
 from fastapi.responses import Response
 
-from . import editor, grader, progress, wiki_export
+from . import answers_db, editor, grader, progress
 from .store import Store
 import json
 
@@ -23,7 +23,6 @@ def options():
     with open(OPTIONS) as f:
         return json.load(f)
 STATIC = os.path.join(HERE, "..", "static")
-EXPORTS = os.path.join(HERE, "..", "exports")
 
 app = FastAPI(title="Study App")
 
@@ -40,6 +39,9 @@ if not os.path.exists(store.path):
     # First run: start from the example (plain shape: subject > level > question).
     import shutil
     shutil.copy(os.path.join(HERE, "..", "data", "example.json"), store.path)
+# Every answer, kept and categorized (append-only). Filled from the JSON on start.
+answers = answers_db.AnswersDB(os.environ.get("STUDY_APP_DB", os.path.join(os.path.dirname(store.path), "answers.db")))
+answers.backfill(store.load())
 
 
 class Answer(BaseModel):
@@ -51,6 +53,15 @@ class Notes(BaseModel):
     text: str
     number: str | None = None
     subject: str | None = None
+
+
+class NoteItem(BaseModel):
+    title: str = ""
+    body: str = ""
+    subject: str = ""      # subject key, "" = general
+    level: str = ""        # junior, mid_senior, senior, specialist, "" = any
+    pinned: bool = False
+    color: str = ""
 
 
 class Settings(BaseModel):
@@ -84,12 +95,72 @@ def overview():
             "general_notes": data.get("general_notes", "")}
 
 
+@app.get("/api/stats")
+def stats():
+    """Numbers for the Progress charts."""
+    data = store.load()
+    answers.backfill(data)
+    window = _settings(data)["estimate_window"]
+    subjects = []
+    for key, sub in data["subjects"].items():
+        levels = {}
+        for lk, qs in sub["levels"].items():
+            by = {}
+            for q in qs.values():
+                by[q["grade"]] = by.get(q["grade"], 0) + 1
+            levels[lk] = {"total": len(qs), "by_grade": by}
+        subjects.append({"key": key, "name": sub["name"], "levels": levels,
+                         "working_level": progress.subject_progress(sub)["working_level"]})
+    rows = answers.all()
+    by_grade, weeks, done_dates = {}, {}, []
+    for a in rows:
+        by_grade[a["grade"]] = by_grade.get(a["grade"], 0) + 1
+        if a["date"]:
+            d = datetime.date.fromisoformat(a["date"])
+            monday = (d - datetime.timedelta(days=d.weekday())).isoformat()
+            w = weeks.setdefault(monday, {})
+            w[a["grade"]] = w.get(a["grade"], 0) + 1
+    for sub in data["subjects"].values():
+        for qs in sub["levels"].values():
+            for q in qs.values():
+                d = progress.first_counted_date(q)
+                if d:
+                    done_dates.append(d)
+    return {"subjects": subjects, "answers_by_grade": by_grade, "answers_total": len(rows),
+            "answers_undated": sum(1 for a in rows if not a["date"]),
+            "weeks": [{"week": k, "by_grade": v} for k, v in sorted(weeks.items())],
+            "done_dates": sorted(done_dates), "estimate": progress.estimate(data, window_days=window)}
+
+
 @app.get("/api/subject/{key}")
 def subject(key: str):
     data = store.load()
     if key not in data["subjects"]:
         raise HTTPException(404, "unknown subject")
     return data["subjects"][key]
+
+
+@app.get("/api/registry")
+def registry():
+    """The learning registry: every answer (imported records and answers given in the app),
+    dated log entries and study documents (titles only; text via /api/document/{i})."""
+    data = store.load()
+    answers.backfill(data)  # picks up answers written to the JSON from outside (idempotent)
+    rows = [{"section": a["section"] or a["subject_name"] or "", "subject": a["subject_name"], "level": a["level"],
+             "id": a["attempt_id"], "date": a["date"], "question": a["question"], "result": a["verdict"],
+             "grade": a["grade"], "answer": a["answer"], "note": a["missing"] if a["source"] == "app" and not a["feedback"] else a["feedback"],
+             "source": a["source"]} for a in answers.all()]
+    docs = [{"index": i, "title": d["title"], "file": d.get("file", "")} for i, d in enumerate(data.get("documents", []))]
+    return {"answers": rows, "journal": data.get("journal", []), "documents": docs,
+            "synced": data.get("registry_synced")}
+
+
+@app.get("/api/document/{index}")
+def document(index: int):
+    docs = store.load().get("documents", [])
+    if not 0 <= index < len(docs):
+        raise HTTPException(404, "unknown document")
+    return docs[index]
 
 
 @app.get("/api/next")
@@ -124,9 +195,9 @@ def answer(body: Answer):
         raise HTTPException(400, "empty answer")
     data = store.load()
     skey, _, q = _find(data, body.number)
-    gaps = "; ".join(h.get("missing") or h.get("feedback", "") for h in q["history"][-1:]) if q["history"] else ""
+    past = answers_db.context(answers, skey, body.number)
     try:
-        result = grader.grade(q.get("question_en") or q["question"], body.answer, gaps, _settings(data))
+        result = grader.grade(q.get("question_en") or q["question"], body.answer, past, _settings(data))
     except grader.ClaudeUnavailable as e:
         raise HTTPException(503, str(e))
     retries = len(q["history"])
@@ -136,6 +207,13 @@ def answer(body: Answer):
                          "feedback": result["explanation"], "verdict": result["verdict"],
                          "missing": result["missing"], "source": "app"})
     q["grade"], q["date"] = result["grade"], today
+    lkey = next(lk for lk, qs in data["subjects"][skey]["levels"].items() if body.number in qs)
+    s = _settings(data)
+    answers.add({"attempt_id": attempt_id, "number": body.number, "subject": skey, "subject_name": data["subjects"][skey]["name"],
+                 "level": lkey, "topic": q.get("topic", ""), "kind": q.get("kind", ""), "section": "Trail",
+                 "question": q.get("question_en") or q["question"], "answer": body.answer, "grade": result["grade"],
+                 "verdict": result["verdict"], "missing": result["missing"], "feedback": result["explanation"],
+                 "date": today, "source": "app", "model": s["model"], "effort": s["effort"]})
     _advance_rotation(data, skey)
     store.save(data)
     return {"attempt_id": attempt_id, **result}
@@ -165,6 +243,80 @@ def notes(body: Notes):
     return {"ok": True}
 
 
+@app.get("/api/notebook")
+def notebook():
+    """Free notes plus the notes written on questions and subjects, in one list."""
+    data = store.load()
+    items = [dict(n, kind="note") for n in data["notes"]]
+    for skey, sub in data["subjects"].items():
+        if sub.get("notes"):
+            items.append({"id": f"subject:{skey}", "kind": "subject", "title": f"{sub['name']} notes", "body": sub["notes"],
+                          "subject": skey, "level": "", "pinned": False, "created": "", "updated": ""})
+        for lk, qs in sub["levels"].items():
+            for number, q in qs.items():
+                if q.get("notes"):
+                    items.append({"id": f"question:{number}", "kind": "question", "number": number,
+                                  "title": q.get("question_en") or q["question"], "body": q["notes"], "subject": skey,
+                                  "level": lk, "pinned": False, "created": q.get("date", ""), "updated": q.get("date", "")})
+    subjects = [{"key": k, "name": s["name"]} for k, s in data["subjects"].items()]
+    levels = list(dict.fromkeys(lk for s in data["subjects"].values() for lk in s["levels"]))
+    return {"items": items, "subjects": subjects, "levels": levels}
+
+
+@app.post("/api/notebook")
+def note_create(body: NoteItem):
+    data = store.load()
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    note = {"id": f"n{int(datetime.datetime.now().timestamp() * 1000)}", **body.model_dump(), "created": now, "updated": now}
+    _check_note(data, note)
+    data["notes"].append(note)
+    store.save(data)
+    return note
+
+
+@app.put("/api/notebook/{note_id}")
+def note_update(note_id: str, body: NoteItem):
+    data = store.load()
+    if note_id.startswith(("question:", "subject:")):
+        kind, key = note_id.split(":", 1)
+        if kind == "question":
+            _find(data, key)[2]["notes"] = body.body
+        else:
+            data["subjects"][key]["notes"] = body.body
+        store.save(data)
+        return {"ok": True}
+    note = next((n for n in data["notes"] if n["id"] == note_id), None)
+    if note is None:
+        raise HTTPException(404, "unknown note")
+    note.update(body.model_dump(), updated=datetime.datetime.now().isoformat(timespec="seconds"))
+    _check_note(data, note)
+    store.save(data)
+    return note
+
+
+@app.delete("/api/notebook/{note_id}")
+def note_delete(note_id: str):
+    data = store.load()
+    if note_id.startswith(("question:", "subject:")):
+        return note_update(note_id, NoteItem(body=""))
+    before = len(data["notes"])
+    data["notes"] = [n for n in data["notes"] if n["id"] != note_id]
+    if len(data["notes"]) == before:
+        raise HTTPException(404, "unknown note")
+    store.save(data)
+    return {"ok": True}
+
+
+def _check_note(data, note):
+    if note["subject"] and note["subject"] not in data["subjects"]:
+        raise HTTPException(400, "unknown subject")
+    levels = {lk for s in data["subjects"].values() for lk in s["levels"]}
+    if note["level"] and note["level"] not in levels:
+        raise HTTPException(400, "unknown level")
+    if not (note["title"].strip() or note["body"].strip()):
+        raise HTTPException(400, "the note is empty")
+
+
 @app.post("/api/rotation/skip")
 def rotation_skip(body: Skip):
     data = store.load()
@@ -173,15 +325,6 @@ def rotation_skip(body: Skip):
     data["rotation"]["skip"] = sorted(skip)
     store.save(data)
     return {"skip": data["rotation"]["skip"]}
-
-
-@app.post("/api/export")
-def export():
-    data = store.load()
-    path, n = wiki_export.export(data, EXPORTS)
-    if n:
-        store.save(data)
-    return {"path": path and os.path.abspath(path), "rows": n}
 
 
 @app.get("/api/settings")
@@ -243,6 +386,7 @@ def raw_put(which: str, body: dict = Body(...)):
     editor.backup(path)
     if which == "study":
         store.save(value)
+        answers.backfill(value)
     else:
         with open(path, "w") as f:
             json.dump(value, f, indent=1, ensure_ascii=False)
@@ -259,11 +403,13 @@ def import_file(body: dict = Body(...)):
     editor.backup(store.path)
     if body.get("mode") == "replace":
         store.save(incoming)
+        answers.backfill(incoming)
         total = sum(len(qs) for s in incoming["subjects"].values() for qs in s["levels"].values())
         return {"mode": "replace", "questions": total}
     data = store.load()
     result = editor.merge(data, incoming)
     store.save(data)
+    answers.backfill(data)
     return {"mode": "merge", **result}
 
 

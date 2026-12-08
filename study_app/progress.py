@@ -92,3 +92,4 @@ def rotation_next(data, today=None):
         if found:
             return (key,) + found
     return None
+

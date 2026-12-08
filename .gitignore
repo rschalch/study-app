@@ -1,7 +1,7 @@
 # personal study data and its by-products stay local
 data/study.json
+data/answers.db
 data/backups/
-exports/
 .venv/
 __pycache__/
 *.pyc

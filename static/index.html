@@ -13,6 +13,7 @@
     <button data-view="practice" class="active">Practice</button>
     <button data-view="progress">Progress</button>
     <button data-view="subjects">Subjects</button>
+    <button data-view="journal">Journal</button>
     <button data-view="notes">Notes</button>
     <button data-view="editor">Editor</button>
     <button data-view="settings">Settings</button>
@@ -44,9 +45,14 @@
   </section>
 
   <section id="progress" class="view">
-    <div class="stats" id="stats"></div>
-    <div class="card"><table class="grid" id="progress-table"></table></div>
-    <div class="row"><button id="export" class="ghost">Export new answers for the wiki</button><span id="export-status" class="muted"></span></div>
+    <div class="hero" id="pg-hero"></div>
+    <div class="pg-grid">
+      <div class="card a-donut"><h3>All your answers</h3><div id="pg-donut" class="donut-wrap"></div></div>
+      <div class="card a-ladder"><h3>Levels, all subjects</h3><div id="pg-ladder"></div></div>
+      <div class="card a-weeks"><h3>Answers per week</h3><div id="pg-weeks"></div><div id="pg-legend" class="legend"></div></div>
+      <div class="card a-heat"><h3>Subjects by level</h3><div id="pg-heat"></div></div>
+      <div class="card a-bars"><h3>Where each subject stands</h3><div id="pg-bars"></div></div>
+    </div>
   </section>
 
   <section id="subjects" class="view">
@@ -56,11 +62,33 @@
     </div>
   </section>
 
+  <section id="journal" class="view">
+    <div class="settings-bar">
+      <div class="seg" id="jr-tabs"><button data-tab="answers" class="active">Answers</button><button data-tab="log">Log</button><button data-tab="docs">Documents</button></div>
+      <input id="jr-search" class="search" placeholder="Search">
+      <span id="jr-count" class="muted small"></span>
+    </div>
+    <div id="jr-filters" class="chips"></div>
+    <div id="jr-body"></div>
+  </section>
+
   <section id="notes" class="view">
-    <div class="card">
-      <label class="muted small">General notes</label>
-      <textarea id="general-notes" rows="18"></textarea>
-      <div class="row"><button id="save-general" class="primary">Save</button><span id="notes-status" class="muted"></span></div>
+    <div class="settings-bar nb-bar">
+      <button id="nb-new" class="primary">+ New note</button>
+      <input id="nb-search" class="search" placeholder="Search notes">
+      <select id="nb-subject"></select>
+      <div class="seg" id="nb-levels"></div>
+      <label class="nb-pin"><input type="checkbox" id="nb-pinned"> Pinned only</label>
+      <span id="nb-count" class="muted small"></span>
+    </div>
+    <div id="nb-grid" class="nb-grid"></div>
+    <div id="nb-modal" class="modal" hidden>
+      <div class="modal-card">
+        <div class="ed-head"><input id="nb-title" placeholder="Title"><label class="nb-pin"><input type="checkbox" id="nb-pin"> Pinned</label></div>
+        <div class="nb-meta"><select id="nb-m-subject"></select><select id="nb-m-level"></select><span id="nb-m-kind" class="muted small"></span></div>
+        <div class="nb-edit"><textarea id="nb-body" placeholder="Write your note. Markdown works: **bold**, `code`, lists, tables."></textarea><div id="nb-preview" class="md nb-preview"></div></div>
+        <div class="row"><button id="nb-save" class="primary">Save</button><button id="nb-cancel" class="ghost">Cancel</button><span class="sp"></span><button id="nb-delete" class="link">Delete note</button><span id="nb-status" class="muted small"></span></div>
+      </div>
     </div>
   </section>
   <section id="editor" class="view">
@@ -116,8 +144,6 @@
     <div class="card">
       <h3>Data</h3>
       <div class="field"><span>Data file</span><code id="data-file" class="small"></code></div>
-      <div class="field"><span>Wiki export</span><button id="export2" class="ghost">Export new answers</button></div>
-      <p id="export2-status" class="muted small"></p>
     </div>
   </section>
 </main>

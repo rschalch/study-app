@@ -49,6 +49,15 @@ def normalize(data):
     data.setdefault("rotation", {})
     data["rotation"].setdefault("skip", [])
     data.setdefault("general_notes", "")
+    data.setdefault("records", [])
+    data.setdefault("notes", [])
+    if data.get("general_notes", "").strip() and not any(n.get("id") == "general" for n in data["notes"]):
+        # the old single "general notes" box becomes the first free note
+        data["notes"].append({"id": "general", "title": "General notes", "body": data["general_notes"], "subject": "",
+                              "level": "", "pinned": True, "color": "", "created": "", "updated": ""})
+        data["general_notes"] = ""
+    data.setdefault("journal", [])
+    data.setdefault("documents", [])
     for key, subject in data["subjects"].items():
         subject.setdefault("name", title(key))
         subject.setdefault("notes", "")

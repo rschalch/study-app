@@ -11,7 +11,7 @@ import subprocess
 GRADE_SCHEMA = {
     "type": "object",
     "properties": {
-        "grade": {"type": "string", "enum": ["right", "right_with_caveat", "partial", "wrong", "didnt_know"]},
+        "grade": {"type": "string", "enum": ["right", "right_with_caveat", "partial", "wrong", "forgot", "didnt_know"]},
         "verdict": {"type": "string"},
         "explanation": {"type": "string"},
         "missing": {"type": "string"},
@@ -31,13 +31,14 @@ Grade ONLY from what the student wrote. Grades:
 - right_with_caveat: correct core, but one asked part is missing or loose.
 - partial: part of what was asked is right, a key part is missing or wrong.
 - wrong: the main claim is wrong.
+- forgot: the student says they knew it once but cannot remember it now.
 - didnt_know: the student said they do not know, or gave nothing usable.
 Rules:
 - Grade the idea, not the vocabulary: a correct idea in the student's own words counts. A label developers commonly use is fine.
 - Never penalize something the question did not ask. Never invent an API, command or behavior; if unsure, say "from memory, not checked".
 - Answers may be dictated by voice: obvious transcription slips (several -> severe) are not errors; mention the reading you assumed.
 - Missing imports or typos in code are not errors; only logic and concepts are.
-Write in plain, short English. "verdict": one line starting with the grade word (Right., Right, with one caveat., Partial., Wrong., Didn't know.).
+Write in plain, short English. "verdict": one line starting with the grade word (Right., Right, with one caveat., Partial., Wrong., Forgot., Didn't know.).
 "explanation": short Markdown (a small table is welcome), what was right, what was missing, the correct idea.
 "missing": one short line with the gap, or "nothing essential"."""
 
@@ -82,11 +83,23 @@ def _run(prompt, system, schema, settings=None, timeout=300):
     return structured
 
 
-def grade(question, answer, history_gaps="", settings=None):
+MEMORY_RULES = """
+You also get the student's past answers (some notes are in Portuguese). Use them to teach better:
+- Grade THIS answer on its own merits; the past never lowers or raises the grade.
+- If a gap from an earlier attempt at THIS SAME question is back, start the explanation with
+  "Same gap as on <date>:" and give a different angle or example than a plain repeat.
+  A gap seen in OTHER questions is not "the same gap": mention it only as a pattern (next rule).
+- If the past shows a gap that comes back in 2 or more answers, name it once in one short line
+  ("Pattern: ...") with the size of the sample, counting past answers only (not the current one). Describe it; do not guess a cause.
+- If the student fixed a gap from an earlier attempt, say so briefly.
+- Never invent past answers: use only what is listed."""
+
+
+def grade(question, answer, past="", settings=None):
     prompt = f"Question: {question}\n\nThe student's answer: {answer}"
-    if history_gaps:
-        prompt += f"\n\nThis is a retry. Gaps noted last time: {history_gaps}\nIf the same gap is back, say 'same caveat as last time'."
-    return _run(prompt, RULES, GRADE_SCHEMA, settings)
+    if past:
+        prompt += f"\n\n--- The student's past answers ---\n{past}"
+    return _run(prompt, RULES + MEMORY_RULES, GRADE_SCHEMA, settings)
 
 
 def phrase(question, settings=None):
