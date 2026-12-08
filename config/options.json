@@ -1,0 +1,177 @@
+{
+ "_about": "Options shown in Settings. Edit this file and reload the page; no code change needed.",
+ "defaults": {
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "theme": "system",
+  "font_size": "medium",
+  "estimate_window": 28,
+  "show_original": true
+ },
+ "models": {
+  "claude-opus-5-5": "Opus 5.5",
+  "claude-fable-5-2": "Fable 5.2",
+  "claude-sonnet-5-5": "Sonnet 5.5",
+  "claude-haiku-5-5": "Haiku 5.5"
+ },
+ "efforts": [
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max"
+ ],
+ "font_sizes": {
+  "small": 14,
+  "medium": 15,
+  "large": 17
+ },
+ "estimate_windows": [
+  14,
+  28,
+  56,
+  84
+ ],
+ "system_theme": {
+  "light": "paper",
+  "dark": "midnight"
+ },
+ "themes": {
+  "paper": {
+   "name": "Paper",
+   "kind": "light",
+   "colors": {
+    "bg": "#fafaf9",
+    "fg": "#1c1917",
+    "muted": "#78716c",
+    "card": "#ffffff",
+    "border": "#e7e5e4",
+    "accent": "#2563eb",
+    "soft": "#f5f5f4",
+    "ok": "#16a34a",
+    "warn": "#d97706",
+    "bad": "#dc2626",
+    "on-accent": "#ffffff"
+   }
+  },
+  "sage": {
+   "name": "Sage",
+   "kind": "light",
+   "colors": {
+    "bg": "#f4f7f3",
+    "fg": "#17261b",
+    "muted": "#5f7464",
+    "card": "#fbfdfa",
+    "border": "#dbe5d8",
+    "accent": "#2f7d4f",
+    "soft": "#e8efe5",
+    "ok": "#2f7d4f",
+    "warn": "#b7791f",
+    "bad": "#c53030",
+    "on-accent": "#ffffff"
+   }
+  },
+  "sand": {
+   "name": "Sand",
+   "kind": "light",
+   "colors": {
+    "bg": "#faf6ef",
+    "fg": "#2b2118",
+    "muted": "#857360",
+    "card": "#fffdf8",
+    "border": "#ece2d2",
+    "accent": "#c2620c",
+    "soft": "#f3ebdd",
+    "ok": "#3f8f3a",
+    "warn": "#c2620c",
+    "bad": "#c0392b",
+    "on-accent": "#ffffff"
+   }
+  },
+  "lavender": {
+   "name": "Lavender",
+   "kind": "light",
+   "colors": {
+    "bg": "#f7f5fc",
+    "fg": "#221c35",
+    "muted": "#746c8a",
+    "card": "#fdfcff",
+    "border": "#e4dff2",
+    "accent": "#6d4fd8",
+    "soft": "#eeeaf8",
+    "ok": "#2f855a",
+    "warn": "#c27c0e",
+    "bad": "#c53030",
+    "on-accent": "#ffffff"
+   }
+  },
+  "midnight": {
+   "name": "Midnight",
+   "kind": "dark",
+   "colors": {
+    "bg": "#0b1020",
+    "fg": "#e2e8f0",
+    "muted": "#8b98b0",
+    "card": "#121a2e",
+    "border": "#1f2a44",
+    "accent": "#60a5fa",
+    "soft": "#1a2440",
+    "ok": "#4ade80",
+    "warn": "#fbbf24",
+    "bad": "#f87171",
+    "on-accent": "#0b0b10"
+   }
+  },
+  "forest": {
+   "name": "Forest",
+   "kind": "dark",
+   "colors": {
+    "bg": "#0c1510",
+    "fg": "#e1ede4",
+    "muted": "#8aa293",
+    "card": "#122019",
+    "border": "#1f3328",
+    "accent": "#4ade80",
+    "soft": "#18291f",
+    "ok": "#4ade80",
+    "warn": "#facc15",
+    "bad": "#f87171",
+    "on-accent": "#0b0b10"
+   }
+  },
+  "ember": {
+   "name": "Ember",
+   "kind": "dark",
+   "colors": {
+    "bg": "#16100c",
+    "fg": "#f1e6dc",
+    "muted": "#a8927f",
+    "card": "#1f1712",
+    "border": "#33261c",
+    "accent": "#fb923c",
+    "soft": "#2a1f17",
+    "ok": "#86efac",
+    "warn": "#fb923c",
+    "bad": "#f87171",
+    "on-accent": "#0b0b10"
+   }
+  },
+  "plum": {
+   "name": "Plum",
+   "kind": "dark",
+   "colors": {
+    "bg": "#130e1a",
+    "fg": "#ece4f5",
+    "muted": "#9d8fb2",
+    "card": "#1b1424",
+    "border": "#2e2340",
+    "accent": "#c084fc",
+    "soft": "#251c31",
+    "ok": "#86efac",
+    "warn": "#fbbf24",
+    "bad": "#fb7185",
+    "on-accent": "#0b0b10"
+   }
+  }
+ }
+}

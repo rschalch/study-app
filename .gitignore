@@ -1,0 +1,11 @@
+# personal study data and its by-products stay local
+data/study.json
+data/backups/
+exports/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.idea/
+.DS_Store
+*.egg-info/

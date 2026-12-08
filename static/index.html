@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en" data-theme="system">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Study</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <div class="brand">Study</div>
+  <nav>
+    <button data-view="practice" class="active">Practice</button>
+    <button data-view="progress">Progress</button>
+    <button data-view="subjects">Subjects</button>
+    <button data-view="notes">Notes</button>
+    <button data-view="editor">Editor</button>
+    <button data-view="settings">Settings</button>
+  </nav>
+  <div id="model-label" class="model-label"></div>
+  <div id="claude" class="claude"></div>
+</header>
+
+<main>
+  <section id="practice" class="view active">
+    <div id="q-card" class="card">
+      <div class="meta"><span id="q-subject"></span><span id="q-level" class="chip"></span><span id="q-retry" class="chip warn" hidden>Retry</span><span id="q-number" class="muted"></span></div>
+      <h1 id="q-text">Loading…</h1>
+      <details id="q-original"><summary>Original wording</summary><p id="q-pt"></p></details>
+      <textarea id="answer" rows="6" placeholder="Your answer, in your own words"></textarea>
+      <div class="row">
+        <button id="submit" class="primary">Submit</button>
+        <button id="skip" class="ghost">Skip for now</button>
+        <span id="status" class="muted"></span>
+      </div>
+    </div>
+    <div id="result" class="card" hidden>
+      <div id="verdict" class="verdict"></div>
+      <div id="explanation" class="md"></div>
+      <label class="muted small">Your notes on this question</label>
+      <textarea id="q-notes" rows="3"></textarea>
+      <div class="row"><button id="save-q-notes" class="ghost">Save notes</button><button id="next" class="primary">Next</button></div>
+    </div>
+  </section>
+
+  <section id="progress" class="view">
+    <div class="stats" id="stats"></div>
+    <div class="card"><table class="grid" id="progress-table"></table></div>
+    <div class="row"><button id="export" class="ghost">Export new answers for the wiki</button><span id="export-status" class="muted"></span></div>
+  </section>
+
+  <section id="subjects" class="view">
+    <div class="split">
+      <aside id="subject-list"></aside>
+      <div id="subject-detail"></div>
+    </div>
+  </section>
+
+  <section id="notes" class="view">
+    <div class="card">
+      <label class="muted small">General notes</label>
+      <textarea id="general-notes" rows="18"></textarea>
+      <div class="row"><button id="save-general" class="primary">Save</button><span id="notes-status" class="muted"></span></div>
+    </div>
+  </section>
+  <section id="editor" class="view">
+    <div class="settings-bar">
+      <div class="seg" id="ed-file"><button data-file="study" class="active">Study content</button><button data-file="options">Options file</button></div>
+      <div class="seg" id="ed-mode"><button data-mode="visual" class="active">Visual</button><button data-mode="raw">JSON</button></div>
+      <span id="ed-status" class="muted small"></span>
+      <label class="ghost button">Import file<input type="file" id="ed-import" accept=".json,application/json" hidden></label>
+      <a class="ghost button" id="ed-download" href="/api/download/study">Download</a>
+    </div>
+    <div id="ed-import-panel" class="card" hidden>
+      <b>Import <span id="ed-import-name"></span></b>
+      <p class="muted small">Merge adds new subjects and questions and keeps your answers. Replace swaps everything for this file. A backup is kept either way.</p>
+      <div class="row"><button class="primary" id="ed-import-merge">Merge</button><button class="ghost" id="ed-import-replace">Replace all</button><button class="ghost" id="ed-import-cancel">Cancel</button></div>
+    </div>
+    <div id="ed-visual" class="split">
+      <aside><div id="ed-subjects"></div>
+        <div class="add-row"><input id="ed-new-subject" placeholder="New subject"><button class="ghost" id="ed-add-subject">Add</button></div></aside>
+      <div id="ed-detail"></div>
+    </div>
+    <div id="ed-raw" hidden>
+      <textarea id="ed-text" class="code" rows="28" spellcheck="false"></textarea>
+      <div class="row"><button class="ghost" id="ed-check">Check</button><button class="primary" id="ed-save">Save</button><span id="ed-raw-status" class="muted small"></span></div>
+      <p class="muted small">A backup of the file is kept in <code>backups/</code> before every save.</p>
+    </div>
+  </section>
+
+  <section id="settings" class="view">
+    <div class="settings-bar">
+      <span id="settings-status" class="muted small">Changes apply right away.</span>
+      <button id="settings-save" class="primary">Save</button>
+      <button id="settings-close" class="ghost">Close</button>
+    </div>
+    <div class="card">
+      <h3>Appearance</h3>
+      <div class="field"><span>Theme</span></div>
+      <div id="themes" class="themes"></div>
+      <div class="field"><span>Text size</span><div id="font-sizes" class="seg"></div></div>
+    </div>
+    <div class="card">
+      <h3>Claude</h3>
+      <div class="field"><span>Model</span><select id="model"></select></div>
+      <div class="field"><span>Effort</span><select id="effort"></select></div>
+      <div class="field"><span>Sign-in</span><span id="claude-detail" class="muted"></span></div>
+      <p class="muted small">Grading and rewording run through the official Claude Code on this Mac, with your plan.</p>
+    </div>
+    <div class="card">
+      <h3>Study</h3>
+      <div class="field"><span>Show the original (Portuguese) wording</span><input type="checkbox" id="show-original"></div>
+      <div class="field"><span>Pace for the estimate</span><select id="window"></select></div>
+      <div class="field col"><span>Subjects in the rotation <small class="muted">(from the study JSON)</small></span><div id="rotation" class="checks"></div></div>
+    </div>
+    <div class="card">
+      <h3>Data</h3>
+      <div class="field"><span>Data file</span><code id="data-file" class="small"></code></div>
+      <div class="field"><span>Wiki export</span><button id="export2" class="ghost">Export new answers</button></div>
+      <p id="export2-status" class="muted small"></p>
+    </div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

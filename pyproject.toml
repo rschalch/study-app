@@ -1,0 +1,22 @@
+[project]
+name = "study-app"
+version = "0.1.0"
+description = "Local study app: trail questions, grading through the official Claude Code CLI, progress and notes."
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.165.2",
+    "uvicorn>=0.56.0",
+]
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["study_app"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]

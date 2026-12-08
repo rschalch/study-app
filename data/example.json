@@ -1,0 +1,31 @@
+{
+ "python_language": {
+  "junior": {
+   "question 1": "What is the difference between a list and a tuple?",
+   "question 2": "What does `is` compare, and how is it different from `==`?"
+  },
+  "mid_senior": {
+   "question 1": "What is a generator, and when would you use one instead of a list?"
+  },
+  "senior": {},
+  "specialist": {}
+ },
+ "postgresql": {
+  "junior": {
+   "question 1": "What does an INNER JOIN return? When would you use a LEFT JOIN instead?"
+  },
+  "mid_senior": {
+   "question 1": "What is an index, and what does it cost on writes?"
+  },
+  "senior": {},
+  "specialist": {}
+ },
+ "system_design": {
+  "junior": {
+   "question 1": "What does 99.9% availability mean in minutes of downtime per month?"
+  },
+  "mid_senior": {},
+  "senior": {},
+  "specialist": {}
+ }
+}
