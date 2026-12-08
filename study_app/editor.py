@@ -8,7 +8,7 @@ import json
 import os
 import re
 
-from .store import normalize
+from .store import ISO_DATE, normalize
 
 LEVEL_LETTER = {"junior": "J", "mid_senior": "M", "senior": "S", "specialist": "E"}
 KEY = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -37,19 +37,24 @@ def _subject(data, key):
     return data["subjects"][key]
 
 
-def _find(data, number):
-    for skey, s in data["subjects"].items():
-        for lkey, qs in s["levels"].items():
-            if number in qs:
-                return skey, lkey, qs
-    raise EditError(f"unknown question {number}")
+def _find(data, number, subject=None):
+    """(subject_key, level_key, questions dict) for a number; numbers are unique per subject only."""
+    hits = [(skey, lkey, qs) for skey, s in data["subjects"].items() if not subject or skey == subject
+            for lkey, qs in s["levels"].items() if number in qs]
+    if not hits:
+        raise EditError(f"unknown question {number}")
+    if len(hits) > 1:
+        raise EditError(f"{number} exists in several subjects; say which subject")
+    return hits[0]
 
 
-def _new_number(subject, level):
+def _new_number(subject, level, used=()):
+    """Next free number in the subject. Numbers already answered (even if the question was
+    deleted) are never reused, so an old answer can never be mistaken for a new question's."""
     prefix, letter = subject.get("prefix"), LEVEL_LETTER.get(level)
-    taken = {n for qs in subject["levels"].values() for n in qs}
+    taken = {n for qs in subject["levels"].values() for n in qs} | set(used)
     if prefix and letter:
-        nums = [int(m.group(1)) for n in taken if (m := re.match(rf"^{prefix}-{letter}(\d+)$", n))]
+        nums = [int(m.group(1)) for n in taken if (m := re.match(rf"^{re.escape(prefix)}-{letter}(\d+)$", n))]
         return f"{prefix}-{letter}{max(nums, default=0) + 1:02d}"
     i = len(taken) + 1
     while f"question {i}" in taken:
@@ -57,7 +62,7 @@ def _new_number(subject, level):
     return f"question {i}"
 
 
-def apply(data, op):
+def apply(data, op, used_numbers=None):
     """Apply one operation dict {"op": name, ...} to the data in place. Returns a short result."""
     kind = op.get("op")
     if kind == "add_subject":
@@ -113,12 +118,14 @@ def apply(data, op):
         text = op.get("question", "").strip()
         if not text:
             raise EditError("the question is empty")
-        number = _new_number(s, op["level"])
+        number = _new_number(s, op["level"], (used_numbers or {}).get(op["subject"], ()))
         s["levels"][op["level"]][number] = normalize({"x": {"l": {number: {"question": text}}}})["subjects"]["x"]["levels"]["l"][number]
         return {"number": number}
     if kind == "update_question":
-        _, _, qs = _find(data, op["number"])
+        _, _, qs = _find(data, op["number"], op.get("subject"))
         q = qs[op["number"]]
+        if "question" in op and op["question"] != q["question"] and "question_en" not in op:
+            q["question_en"] = None  # the cached English wording belongs to the old text
         for field in ("question", "question_en", "notes", "kind"):
             if field in op:
                 q[field] = op[field] if op[field] != "" or field == "notes" else (None if field == "question_en" else "")
@@ -126,13 +133,13 @@ def apply(data, op):
             raise EditError("the question is empty")
         return {}
     if kind == "delete_question":
-        _, _, qs = _find(data, op["number"])
+        _, _, qs = _find(data, op["number"], op.get("subject"))
         if qs[op["number"]]["history"] and not op.get("confirm"):
             raise EditError("this question has answers; confirm to delete")
         del qs[op["number"]]
         return {}
     if kind == "move_question":
-        skey, _, qs = _find(data, op["number"])
+        skey, _, qs = _find(data, op["number"], op.get("subject"))
         target = data["subjects"][skey]["levels"].get(op["level"])
         if target is None:
             raise EditError("unknown level")
@@ -156,6 +163,15 @@ def validate_study(text):
         levels = s.get("levels", s) if isinstance(s, dict) else None
         if not isinstance(levels, dict) or not all(isinstance(v, dict) for v in levels.values()):
             raise EditError(f"subject {key}: each level must be an object of questions")
+        for lkey, qs in levels.items():
+            for number, q in qs.items():
+                if not isinstance(q, dict):
+                    continue
+                dates = [("date", q.get("date"))] + [(f"history[{i}].date", h.get("date"))
+                                                     for i, h in enumerate(q.get("history") or []) if isinstance(h, dict)]
+                for where, d in dates:
+                    if d and not ISO_DATE.match(str(d)):
+                        raise EditError(f"{key} / {lkey} / {number}: {where} must be YYYY-MM-DD, got {d!r}")
     return normalize(raw)
 
 
@@ -207,6 +223,8 @@ def merge(data, incoming):
                     added += 1
                     continue
                 old = target[number]
+                if old["question"] != q["question"]:
+                    old["question_en"] = q.get("question_en")  # new text: drop the old cached wording
                 old["question"] = q["question"]
                 if q.get("notes"):
                     old["notes"] = q["notes"]

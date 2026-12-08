@@ -1,11 +1,18 @@
 """Load and save the app JSON (one file, written atomically)."""
+import contextlib
 import json
 import os
+import re
 import tempfile
 import threading
 
 DEFAULT_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "study.json")
-_lock = threading.Lock()
+_lock = threading.RLock()
+ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+class AmbiguousQuestion(KeyError):
+    """The same question number exists in more than one subject; the subject is needed."""
 
 
 class Store:
@@ -16,6 +23,20 @@ class Store:
         with open(self.path) as f:
             return normalize(json.load(f))
 
+    @contextlib.contextmanager
+    def transaction(self):
+        """Load, let the caller change the data, save: all under one lock, so two requests
+        can never overwrite each other's changes. Nothing is saved if the block raises."""
+        with _lock:
+            data = self.load()
+            yield data
+            self.save(data)
+
+    @staticmethod
+    def locked():
+        """The same lock, for a caller that replaces the whole file itself."""
+        return _lock
+
     def save(self, data):
         with _lock:
             folder = os.path.dirname(self.path)
@@ -25,13 +46,23 @@ class Store:
             os.replace(tmp, self.path)
 
     @staticmethod
-    def find(data, number):
-        """Return (subject_key, level_key, question dict) for a trail number like PL-J03."""
-        for skey, subject in data["subjects"].items():
-            for lkey, questions in subject["levels"].items():
+    def find(data, number, subject=None):
+        """Return (subject_key, level_key, question) for a question number.
+
+        Numbers are only unique inside a subject, so callers should pass the subject.
+        Without it, a number that exists in several subjects raises AmbiguousQuestion."""
+        hits = []
+        for skey, s in data["subjects"].items():
+            if subject and skey != subject:
+                continue
+            for lkey, questions in s["levels"].items():
                 if number in questions:
-                    return skey, lkey, questions[number]
-        raise KeyError(number)
+                    hits.append((skey, lkey, questions[number]))
+        if not hits:
+            raise KeyError(number)
+        if len(hits) > 1:
+            raise AmbiguousQuestion(f"{number} exists in several subjects: " + ", ".join(h[0] for h in hits))
+        return hits[0]
 
 
 def title(key):

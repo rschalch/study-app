@@ -21,11 +21,20 @@ def subject_progress(subject):
     return {"levels": levels, "working_level": working or "done"}
 
 
+def parse_date(text):
+    """A YYYY-MM-DD date, or None when missing or not in that format."""
+    try:
+        return datetime.date.fromisoformat(text) if text else None
+    except (TypeError, ValueError):
+        return None
+
+
 def first_counted_date(q):
-    """Date the question first reached a counting grade (None if never or undated)."""
+    """Date the question first reached a counting grade (None if never, undated or unreadable)."""
     for h in q["history"]:
         if h["grade"] in COUNTS:
-            return h["date"] or None
+            d = parse_date(h.get("date"))
+            return d.isoformat() if d else None
     return None
 
 
@@ -47,7 +56,7 @@ def estimate(data, today=None, window_days=28):
                 if counted(q):
                     sd += 1
                     d = first_counted_date(q)
-                    if d and datetime.date.fromisoformat(d) > start:
+                    if d and parse_date(d) > start:
                         sr += 1
         per_subject[key] = {"total": st, "done": sd, "recent": sr}
         total, done, recent = total + st, done + sd, recent + sr
@@ -80,16 +89,20 @@ def next_question(subject, today=None):
 
 
 def rotation_next(data, today=None):
-    """Next subject in rotation order (skipping the ones he set aside) that has a question."""
-    keys = [k for k in data["subjects"] if k not in data["rotation"].get("skip", [])]
+    """Next subject with a question, walking the FULL subject order from `next_subject`
+    and passing over the subjects set aside (so a skipped subject never sends the
+    rotation back to the start)."""
+    keys = list(data["subjects"])
+    skip = set(data["rotation"].get("skip", []))
     if not keys:
         return None
     start = data["rotation"].get("next_subject")
     i = keys.index(start) if start in keys else 0
     for step in range(len(keys)):
         key = keys[(i + step) % len(keys)]
+        if key in skip:
+            continue
         found = next_question(data["subjects"][key], today)
         if found:
             return (key,) + found
     return None
-

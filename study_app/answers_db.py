@@ -5,8 +5,10 @@ edited or removed in the Editor. Categories: subject, level, topic, kind,
 grade, section, source (app or imported), date. The grader reads this table
 to know what the student answered before, right and wrong.
 """
+import contextlib
 import datetime
 import os
+import re
 import sqlite3
 
 SCHEMA = """
@@ -31,7 +33,7 @@ CREATE TABLE IF NOT EXISTS answers (
     model       TEXT,
     effort      TEXT,
     created_at  TEXT NOT NULL,
-    UNIQUE (attempt_id, source, section)
+    UNIQUE (attempt_id, source, section, subject)
 );
 CREATE INDEX IF NOT EXISTS answers_by_question ON answers (number);
 CREATE INDEX IF NOT EXISTS answers_by_subject ON answers (subject, date);
@@ -41,58 +43,104 @@ FIELDS = ["attempt_id", "number", "subject", "subject_name", "level", "topic", "
           "answer", "grade", "verdict", "missing", "feedback", "date", "source", "model", "effort"]
 
 
+ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
 class AnswersDB:
     def __init__(self, path):
         self.path = os.path.abspath(path)
         with self._conn() as c:
+            old = c.execute("SELECT sql FROM sqlite_master WHERE name = 'answers'").fetchone()
+            if old and "UNIQUE (attempt_id, source, section)" in old[0]:
+                # Older files identified an answer without its subject. Copy every row into the
+                # new table (nothing is dropped), then remove the old one.
+                c.execute("ALTER TABLE answers RENAME TO answers_v1")
+                c.executescript(SCHEMA)
+                c.execute(f"INSERT INTO answers ({', '.join(FIELDS)}, created_at) "
+                          f"SELECT {', '.join(FIELDS)}, created_at FROM answers_v1 ORDER BY pk")
+                c.execute("DROP TABLE answers_v1")
             c.executescript(SCHEMA)
 
+    @contextlib.contextmanager
     def _conn(self):
         conn = sqlite3.connect(self.path)
         conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _values(row):
+        row = dict(row)
+        if row.get("date") and not ISO_DATE.match(str(row["date"])):
+            row["date"] = ""  # unreadable dates are stored as undated, never as a crash later
+        for f in FIELDS:
+            if row.get(f) is None and f != "number":
+                row[f] = ""
+        return [row.get(f) for f in FIELDS] + [datetime.datetime.now().isoformat(timespec="seconds")]
+
+    INSERT = f"INSERT OR IGNORE INTO answers ({', '.join(FIELDS)}, created_at) VALUES ({', '.join('?' * (len(FIELDS) + 1))})"
 
     def add(self, row):
         """Insert one answer. Returns True if new (a duplicate attempt is ignored)."""
-        values = [row.get(f) if row.get(f) is not None else ("" if f not in ("number",) else None) for f in FIELDS]
         with self._conn() as c:
-            cur = c.execute(f"INSERT OR IGNORE INTO answers ({', '.join(FIELDS)}, created_at) VALUES "
-                            f"({', '.join('?' * len(FIELDS))}, ?)", values + [datetime.datetime.now().isoformat(timespec="seconds")])
-            return cur.rowcount == 1
+            return c.execute(self.INSERT, self._values(row)).rowcount == 1
+
+    def add_new(self, row):
+        """Insert an answer given in the app. It must never be lost: if its id is already taken
+        (for example by an old answer to a deleted question), a unique suffix is added.
+        Returns the attempt id actually stored."""
+        if self.add(row):
+            return row["attempt_id"]
+        row = dict(row, attempt_id=f"{row['attempt_id']}@{datetime.datetime.now().strftime('%Y%m%d%H%M%S%f')}")
+        self.add(row)
+        return row["attempt_id"]
+
+    def numbers(self, subject):
+        """Every question number ever answered in a subject (to avoid reusing one)."""
+        with self._conn() as c:
+            return {r[0] for r in c.execute("SELECT DISTINCT number FROM answers WHERE subject = ? AND number IS NOT NULL", (subject,))}
 
     def backfill(self, data):
-        """Copy every answer found in the study JSON (question histories and imported records). Idempotent."""
-        added = 0
-        records = {r["id"]: r for r in data.get("records", [])}
-        seen = set()
+        """Copy every answer found in the study JSON (question histories and imported records).
+        Idempotent; one connection and one batch for the whole file."""
+        rows, seen = [], set()
+        records = {r.get("id"): r for r in data.get("records", []) if isinstance(r, dict)}
         for skey, s in data["subjects"].items():
             for lkey, qs in s["levels"].items():
                 for number, q in qs.items():
                     for h in q.get("history", []):
+                        if not isinstance(h, dict) or not h.get("id") or not h.get("grade"):
+                            continue
                         rec = records.get(h["id"], {})
                         seen.add(h["id"])
-                        added += self.add({"attempt_id": h["id"], "number": number, "subject": skey, "subject_name": s["name"],
-                                           "level": lkey, "topic": q.get("topic", ""), "kind": q.get("kind", ""),
-                                           "section": rec.get("section", "Trail" if h.get("source") == "app" else ""),
-                                           "question": q.get("question_en") or q["question"], "answer": h.get("answer", ""),
-                                           "grade": h["grade"], "verdict": h.get("verdict", ""), "missing": h.get("missing", ""),
-                                           "feedback": h.get("feedback", ""), "date": h.get("date", ""),
-                                           "source": h.get("source") or "import"})
-        for r in data.get("records", []):
-            if r["id"] in seen:
+                        rows.append({"attempt_id": h["id"], "number": number, "subject": skey, "subject_name": s.get("name", skey),
+                                     "level": lkey, "topic": q.get("topic", ""), "kind": q.get("kind", ""),
+                                     "section": rec.get("section", "Trail" if h.get("source") == "app" else ""),
+                                     "question": q.get("question_en") or q.get("question", ""), "answer": h.get("answer", ""),
+                                     "grade": h["grade"], "verdict": h.get("verdict", ""), "missing": h.get("missing", ""),
+                                     "feedback": h.get("feedback", ""), "date": h.get("date", ""),
+                                     "source": h.get("source") or "import"})
+        for r in records.values():
+            if not r.get("id") or r["id"] in seen or not r.get("grade"):
                 continue
-            added += self.add({"attempt_id": r["id"], "section": r["section"], "question": r["question"],
-                               "answer": r.get("answer", ""), "grade": r["grade"], "verdict": r.get("result", ""),
-                               "feedback": r.get("note", ""), "date": r.get("date", ""), "source": "record"})
-        return added
+            rows.append({"attempt_id": r["id"], "section": r.get("section", ""), "question": r.get("question", ""),
+                         "answer": r.get("answer", ""), "grade": r["grade"], "verdict": r.get("result", ""),
+                         "feedback": r.get("note", ""), "date": r.get("date", ""), "source": "record"})
+        with self._conn() as c:
+            before = c.total_changes
+            c.executemany(self.INSERT, [self._values(r) for r in rows])
+            return c.total_changes - before
 
     def all(self):
         with self._conn() as c:
             return [dict(r) for r in c.execute("SELECT * FROM answers ORDER BY date DESC, pk DESC")]
 
-    def for_question(self, number, limit=8):
+    def for_question(self, number, subject, limit=8):
         with self._conn() as c:
-            rows = c.execute("SELECT * FROM answers WHERE number = ? ORDER BY date, pk", (number,)).fetchall()
+            rows = c.execute("SELECT * FROM answers WHERE number = ? AND subject = ? ORDER BY date, pk", (number, subject)).fetchall()
         return [dict(r) for r in rows][-limit:]
 
     def for_subject(self, subject, exclude_number=None, limit=30):
@@ -116,7 +164,7 @@ def context(db, subject, number, max_same=8, max_subject=20):
     """Plain-text memory for the grader: this question's attempts, the subject's
     totals by grade, and its most recent answers (right and wrong) with what was missing."""
     lines = []
-    same = db.for_question(number, max_same)
+    same = db.for_question(number, subject, max_same)
     if same:
         lines.append("Earlier attempts at THIS question (oldest first):")
         for a in same:

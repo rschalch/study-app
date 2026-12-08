@@ -57,7 +57,7 @@ def test_answer_flow(client):
     c, path = client
     nxt = c.get("/api/next").json()
     assert nxt["number"] == "PL-M01" and not nxt["retry"]
-    assert c.post("/api/phrase/PL-M01").json()["question_en"] == "Question in English?"
+    assert c.post("/api/phrase", json={"number": "PL-M01", "subject": "python_language"}).json()["question_en"] == "Question in English?"
     r = c.post("/api/answer", json={"number": "PL-M01", "answer": "my answer"}).json()
     assert r["attempt_id"] == "PL-M01" and r["grade"] == "partial"
     assert c.get("/api/next").json()["subject"] == "python_testing"
@@ -242,11 +242,131 @@ def test_notebook_add_edit_filter_delete(client):
     items = c.get("/api/notebook").json()["items"]
     mine = next(i for i in items if i["id"] == n["id"])
     assert (mine["body"], mine["level"], mine["pinned"]) == ("edited", "junior", False)
-    q = next(i for i in items if i["id"] == "question:PL-J01")
+    q = next(i for i in items if i["id"] == "question:python_language:PL-J01")
     assert q["kind"] == "question" and q["subject"] == "python_language" and q["level"] == "junior"
     # editing and deleting a question note goes back to the question
-    c.put("/api/notebook/question:PL-J01", json={"body": "changed"})
+    c.put("/api/notebook/question:python_language:PL-J01", json={"body": "changed"})
     assert json.loads(path.read_text())["subjects"]["python_language"]["levels"]["junior"]["PL-J01"]["notes"] == "changed"
-    c.delete("/api/notebook/question:PL-J01")
+    c.delete("/api/notebook/question:python_language:PL-J01")
     c.delete(f"/api/notebook/{n['id']}")
     assert c.get("/api/notebook").json()["items"] == []
+
+
+# ---- fixes from the code review (one test per confirmed bug) ----
+
+def make_client(tmp_path, monkeypatch, data, grade=None):
+    path = tmp_path / "s.json"
+    path.write_text(json.dumps(data))
+    monkeypatch.setenv("STUDY_APP_DATA", str(path))
+    monkeypatch.setenv("STUDY_APP_DB", str(tmp_path / "a.db"))
+    import importlib
+    from study_app import main
+    importlib.reload(main)
+    monkeypatch.setattr(grader, "grade", grade or (lambda q, a, past="", settings=None:
+                        {"grade": "partial", "verdict": "Partial.", "explanation": "x", "missing": "y"}))
+    monkeypatch.setattr(grader, "phrase", lambda q, settings=None: "EN: " + q)
+    return TestClient(main.app), path, main
+
+
+def test_b1_same_number_in_two_subjects(tmp_path, monkeypatch):
+    c, path, _ = make_client(tmp_path, monkeypatch, {"python": {"junior": {"question 1": "list vs tuple?"}},
+                                                     "sql": {"junior": {"question 1": "what is a JOIN?"}}})
+    c.post("/api/rotation/skip", json={"subject": "python", "skip": True})
+    n = c.get("/api/next").json()
+    assert (n["subject"], n["number"]) == ("sql", "question 1")
+    assert c.post("/api/phrase", json={"number": n["number"], "subject": n["subject"]}).json()["question_en"] == "EN: what is a JOIN?"
+    c.post("/api/answer", json={"number": n["number"], "subject": n["subject"], "answer": "rows in both"})
+    d = json.loads(path.read_text())["subjects"]
+    assert len(d["sql"]["levels"]["junior"]["question 1"]["history"]) == 1
+    assert d["python"]["levels"]["junior"]["question 1"]["history"] == []
+    # without the subject the app refuses to guess
+    assert c.post("/api/phrase", json={"number": "question 1"}).status_code == 409
+    # the same number answered in both subjects: both answers are kept
+    c.post("/api/answer", json={"number": "question 1", "subject": "python", "answer": "a tuple is immutable"})
+    kept = [a["answer"] for a in c.get("/api/registry").json()["answers"]]
+    assert "rows in both" in kept and "a tuple is immutable" in kept
+
+
+def test_b2_change_made_during_grading_is_kept(tmp_path, monkeypatch):
+    holder = {}
+
+    def slow_grade(q, a, past="", settings=None):
+        # while "Claude" is grading, the user saves a note and changes the theme
+        holder["c"].post("/api/notebook", json={"title": "written while grading", "body": "x"})
+        holder["c"].post("/api/settings", json={"theme": "plum"})
+        return {"grade": "right", "verdict": "Right.", "explanation": "x", "missing": "-"}
+    c, path, _ = make_client(tmp_path, monkeypatch, {"a": {"junior": {"A1": "q?"}}}, slow_grade)
+    holder["c"] = c
+    c.post("/api/answer", json={"number": "A1", "subject": "a", "answer": "ans"})
+    d = json.loads(path.read_text())
+    assert [n["title"] for n in d["notes"]] == ["written while grading"]
+    assert d["settings"]["theme"] == "plum"
+    assert d["subjects"]["a"]["levels"]["junior"]["A1"]["grade"] == "right"
+
+
+def test_b3_deleted_number_is_never_reused(tmp_path, monkeypatch):
+    c, path, _ = make_client(tmp_path, monkeypatch, {"subjects": {"py": {"name": "Py", "prefix": "PL",
+                                                     "levels": {"junior": {"PL-J01": {"question": "q1"}}}}}})
+    c.post("/api/answer", json={"number": "PL-J01", "subject": "py", "answer": "first"})
+    c.post("/api/edit", json={"op": "delete_question", "number": "PL-J01", "subject": "py", "confirm": True})
+    r = c.post("/api/edit", json={"op": "add_question", "subject": "py", "level": "junior", "question": "brand new"}).json()
+    assert r["number"] == "PL-J02"
+    c.post("/api/answer", json={"number": r["number"], "subject": "py", "answer": "second"})
+    assert {"first", "second"} <= {a["answer"] for a in c.get("/api/registry").json()["answers"]}
+
+
+def test_b3_answer_is_kept_even_if_its_id_is_taken(tmp_path, monkeypatch):
+    c, path, main = make_client(tmp_path, monkeypatch, {"a": {"junior": {"A1": "q?"}}})
+    main.answers.add({"attempt_id": "A1", "number": "A1", "subject": "a", "question": "old", "grade": "wrong",
+                      "source": "app", "section": "Trail"})
+    r = c.post("/api/answer", json={"number": "A1", "subject": "a", "answer": "new one"}).json()
+    assert r["attempt_id"].startswith("A1@")
+    assert "new one" in [a["answer"] for a in c.get("/api/registry").json()["answers"]]
+
+
+def test_b4_skipped_subject_does_not_restart_the_rotation(tmp_path, monkeypatch):
+    data = {k: {"junior": {k.upper() + "1": "q" + k}} for k in "abcd"}
+    c, _, _ = make_client(tmp_path, monkeypatch, data)
+    c.post("/api/rotation/skip", json={"subject": "c", "skip": True})
+    order = []
+    for _ in range(4):
+        order.append(c.get("/api/next").json()["subject"])
+        c.post("/api/skip-question")
+    assert order == ["a", "b", "d", "a"]
+
+
+def test_b5_bad_dates(tmp_path, monkeypatch):
+    bad = {"a": {"junior": {"A1": {"question": "q", "grade": "right",
+                                   "history": [{"id": "A1", "date": "07/12/2026", "grade": "right", "answer": "x"}]}}}}
+    c, _, _ = make_client(tmp_path, monkeypatch, bad)
+    # a file that already has one: screens still work, the date counts as undated
+    assert c.get("/api/overview").status_code == 200 and c.get("/api/stats").status_code == 200
+    assert c.get("/api/stats").json()["answers_undated"] == 1
+    # importing one is refused with a clear message
+    r = c.post("/api/import", json={"text": json.dumps(bad), "mode": "merge"})
+    assert r.status_code == 400 and "YYYY-MM-DD" in r.json()["detail"]
+
+
+def test_b9_editing_a_question_drops_the_old_english_wording(tmp_path, monkeypatch):
+    c, _, _ = make_client(tmp_path, monkeypatch, {"a": {"junior": {"A1": "old wording"}}})
+    c.post("/api/phrase", json={"number": "A1", "subject": "a"})
+    c.post("/api/edit", json={"op": "update_question", "number": "A1", "subject": "a", "question": "new wording"})
+    assert c.get("/api/next").json()["question_en"] is None
+    assert c.post("/api/phrase", json={"number": "A1", "subject": "a"}).json()["question_en"] == "EN: new wording"
+    # same through a merge import
+    c.post("/api/import", json={"text": json.dumps({"a": {"junior": {"A1": "third wording"}}}), "mode": "merge"})
+    assert c.get("/api/next").json()["question_en"] is None
+
+
+def test_old_answers_db_is_migrated_without_losing_rows(tmp_path):
+    import sqlite3
+    from study_app import answers_db
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(answers_db.SCHEMA.replace("UNIQUE (attempt_id, source, section, subject)", "UNIQUE (attempt_id, source, section)"))
+    conn.execute("INSERT INTO answers (attempt_id, subject, question, grade, source, section, created_at) "
+                 "VALUES ('X1', 's', 'q', 'right', 'wiki', '', 'now')")
+    conn.commit(); conn.close()
+    db = answers_db.AnswersDB(str(path))
+    assert [r["attempt_id"] for r in db.all()] == ["X1"]
+    assert db.add({"attempt_id": "X1", "subject": "other", "question": "q", "grade": "wrong", "source": "wiki"})

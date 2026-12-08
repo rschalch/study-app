@@ -1,19 +1,22 @@
 const $ = (s) => document.querySelector(s);
 const LEVEL_NAMES = {junior: "Junior", mid_senior: "Mid-Senior", senior: "Senior", specialist: "Specialist"};
-const LEVEL = new Proxy(LEVEL_NAMES, {get: (o, k) => o[k] || String(k).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())});
-const GRADE = {right: "Right", right_with_caveat: "Right, with caveat", right_with_help: "Right, with help",
+// Labels and class names built from data are escaped here, once (a level or grade key comes from the user's file).
+const LEVEL = new Proxy(LEVEL_NAMES, {get: (o, k) => o[k] || esc(String(k).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()))});
+const cls = (v) => String(v ?? "").replace(/[^a-z0-9_-]/gi, "");
+const GRADE_NAMES = {right: "Right", right_with_caveat: "Right, with caveat", right_with_help: "Right, with help",
   partial: "Partial", partial_with_help: "Partial, with help", wrong: "Wrong", forgot: "Forgot", didnt_know: "Didn't know",
   no_answer: "No answer", other: "Other", not_asked: "Not asked"};
+const GRADE = new Proxy(GRADE_NAMES, {get: (o, k) => o[k] || esc(k)});
 let current = null, currentSubject = null;
 
 async function api(path, body) {
   const opt = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
   const r = await fetch(path, opt);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.detail || r.statusText);
+  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || r.statusText));
   return data;
 }
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c])); }
 
 // Small Markdown: tables, code blocks, inline code, bold, lists, paragraphs.
 function md(src) {
@@ -41,7 +44,7 @@ document.querySelectorAll("nav button").forEach((b) => b.onclick = () => show(b.
 function show(view) {
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === view));
-  ({practice: loadNext, progress: loadProgress, subjects: loadSubjects, notes: () => loadNotes(), journal: () => renderJournal(true), editor: renderEditor, settings: () => renderSettings()})[view]();
+  ({practice: () => loadNext(false), progress: loadProgress, subjects: loadSubjects, notes: () => loadNotes(), journal: () => renderJournal(true), editor: renderEditor, settings: () => renderSettings()})[view]();
 }
 
 // Claude sign-in status
@@ -55,37 +58,55 @@ async function loadClaude() {
 }
 
 // Practice
-async function loadNext() {
+let practiceToken = 0, grading = false;
+async function loadNext(force = true) {
+  // Coming back to Practice must not wipe a typed answer or a result on screen.
+  if (!force && current && !current.done && ($("#answer").value.trim() || !$("#result").hidden || grading)) return;
+  const token = ++practiceToken;
   $("#result").hidden = true; $("#q-card").hidden = false; $("#answer").value = ""; $("#status").textContent = "";
-  current = await api("/api/next");
-  if (current.done) { $("#q-text").textContent = "Nothing left to ask. Every level is done."; return; }
-  $("#q-subject").textContent = current.subject_name; $("#q-level").textContent = LEVEL[current.level];
+  const next = await api("/api/next");
+  if (token !== practiceToken) return;          // a newer load started meanwhile
+  current = next;
+  const done = !!current.done;
+  ["#answer", "#submit", "#skip"].forEach((s) => $(s).disabled = done);
+  if (done) {
+    ["#q-subject", "#q-level", "#q-number", "#q-pt"].forEach((s) => $(s).textContent = "");
+    $("#q-retry").hidden = true;
+    $("#q-text").textContent = "Nothing to ask right now. Every level is done, or the only questions left were already answered today.";
+    return;
+  }
+  $("#q-subject").textContent = current.subject_name; $("#q-level").textContent = LEVEL_NAMES[current.level] || current.level;
   $("#q-retry").hidden = !current.retry; $("#q-number").textContent = current.number;
   $("#q-pt").textContent = current.question;
   if (current.question_en) { $("#q-text").textContent = current.question_en; return; }
   $("#q-text").textContent = current.question;
-  try { $("#status").textContent = "Phrasing in English…"; const p = await api(`/api/phrase/${current.number}`, {});
-    $("#q-text").textContent = p.question_en; $("#status").textContent = ""; }
-  catch (e) { $("#status").textContent = e.message; }
+  const asked = current;
+  try {
+    $("#status").textContent = "Phrasing in English…";
+    const p = await api("/api/phrase", {number: asked.number, subject: asked.subject});
+    if (current !== asked || token !== practiceToken) return;   // the card moved on: do not paint the old wording
+    current.question_en = p.question_en; $("#q-text").textContent = p.question_en; $("#status").textContent = "";
+  } catch (e) { if (current === asked) $("#status").textContent = e.message; }
 }
 $("#submit").onclick = async () => {
-  const answer = $("#answer").value.trim(); if (!answer) return;
-  $("#submit").disabled = true; $("#status").textContent = "Grading…";
+  const answer = $("#answer").value.trim(); if (!answer || !current || current.done) return;
+  const asked = current;
+  grading = true; $("#submit").disabled = $("#skip").disabled = true; $("#status").textContent = "Grading…";
   try {
-    const r = await api("/api/answer", {number: current.number, answer});
-    $("#verdict").textContent = r.verdict; $("#verdict").className = "verdict " + r.grade;
-    $("#explanation").innerHTML = md(r.explanation); $("#q-notes").value = current.notes || "";
+    const r = await api("/api/answer", {number: asked.number, subject: asked.subject, answer});
+    $("#verdict").textContent = r.verdict; $("#verdict").className = "verdict " + cls(r.grade);
+    $("#explanation").innerHTML = md(r.explanation); $("#q-notes").value = asked.notes || "";
     $("#q-card").hidden = true; $("#result").hidden = false;
   } catch (e) { $("#status").textContent = e.message; }
-  $("#submit").disabled = false;
+  grading = false; $("#submit").disabled = $("#skip").disabled = false;
 };
-$("#skip").onclick = async () => { await api("/api/skip-question", {}); loadNext(); };
-$("#next").onclick = loadNext;
-$("#save-q-notes").onclick = async () => { await api("/api/notes", {number: current.number, text: $("#q-notes").value}); $("#save-q-notes").textContent = "Saved"; setTimeout(() => $("#save-q-notes").textContent = "Save notes", 1200); };
+$("#skip").onclick = async () => { if (grading) return; await api("/api/skip-question", {}); loadNext(); };
+$("#next").onclick = () => loadNext();
+$("#save-q-notes").onclick = async () => { await api("/api/notes", {number: current.number, subject: current.subject, text: $("#q-notes").value}); $("#save-q-notes").textContent = "Saved"; setTimeout(() => $("#save-q-notes").textContent = "Save notes", 1200); };
 
 // Progress: colored tiles, donut, level ladder, weekly chart, heatmap, subject bars
 const ORDER = ["right", "right_with_caveat", "right_with_help", "partial", "partial_with_help", "wrong", "forgot", "didnt_know", "no_answer", "other"];
-const gc = (g) => `var(--g-${g})`;
+const gc = (g) => `var(--g-${cls(g)})`;
 function donutSVG(parts, size = 170, width = 26, center = "") {
   const total = parts.reduce((a, p) => a + p.value, 0) || 1, r = (size - width) / 2, C = 2 * Math.PI * r;
   let off = 0, arcs = "";
@@ -175,16 +196,16 @@ async function openSubject(key) {
   for (const [lk, qs] of Object.entries(s.levels)) {
     h += `<h2>${LEVEL[lk]}</h2>`;
     for (const [n, q] of Object.entries(qs)) {
-      h += `<div class="q"><div class="head"><span class="dot ${q.grade}"></span><span class="muted small">${n}</span><span>${esc(q.question_en || q.question)}</span></div>
-        <div class="body"><div class="muted small">${GRADE[q.grade]}${q.date ? " · " + q.date : ""}</div>`
-        + q.history.map((a) => `<div class="attempt"><div class="small"><b>${GRADE[a.grade]}</b> ${a.date || ""} <span class="muted">${a.id}</span></div>
+      h += `<div class="q"><div class="head"><span class="dot ${cls(q.grade)}"></span><span class="muted small">${esc(n)}</span><span>${esc(q.question_en || q.question)}</span></div>
+        <div class="body"><div class="muted small">${GRADE[q.grade]}${q.date ? " · " + esc(q.date) : ""}</div>`
+        + q.history.map((a) => `<div class="attempt"><div class="small"><b>${GRADE[a.grade]}</b> ${esc(a.date)} <span class="muted">${esc(a.id)}</span></div>
           <div class="small">“${esc(a.answer)}”</div><div class="md small">${a.source === "app" ? md(a.feedback) : esc(a.feedback)}</div></div>`).join("")
-        + `<textarea rows="2" data-number="${n}" placeholder="Notes">${esc(q.notes)}</textarea></div></div>`;
+        + `<textarea rows="2" data-number="${esc(n)}" placeholder="Notes">${esc(q.notes)}</textarea></div></div>`;
     }
   }
   $("#subject-detail").innerHTML = h;
   document.querySelectorAll(".q .head").forEach((e) => e.onclick = () => e.parentElement.classList.toggle("open"));
-  document.querySelectorAll(".q textarea").forEach((t) => t.onchange = () => api("/api/notes", {number: t.dataset.number, text: t.value}));
+  document.querySelectorAll(".q textarea").forEach((t) => t.onchange = () => api("/api/notes", {number: t.dataset.number, subject: currentSubject, text: t.value}));
   $("#save-subject-notes").onclick = () => api("/api/notes", {subject: key, text: $("#subject-notes").value});
 }
 
@@ -198,7 +219,7 @@ async function loadNotes(reload = true) {
   const d = nb.data;
   $("#nb-subject").innerHTML = `<option value="all">All subjects</option><option value="">General</option>` + d.subjects.map((s) => `<option value="${s.key}">${esc(s.name)}</option>`).join("");
   $("#nb-subject").value = nb.subject;
-  $("#nb-levels").innerHTML = ["all", ...d.levels].map((l) => `<button data-l="${l}" class="${nb.level === l ? "active" : ""}">${l === "all" ? "All levels" : LEVEL[l]}</button>`).join("");
+  $("#nb-levels").innerHTML = ["all", ...d.levels].map((l) => `<button data-l="${esc(l)}" class="${nb.level === l ? "active" : ""}">${l === "all" ? "All levels" : LEVEL[l]}</button>`).join("");
   document.querySelectorAll("#nb-levels button").forEach((b) => b.onclick = () => { nb.level = b.dataset.l; loadNotes(false); });
   const q = $("#nb-search").value.trim().toLowerCase();
   const list = d.items.filter((n) => (nb.subject === "all" || n.subject === nb.subject) && (nb.level === "all" || n.level === nb.level)
@@ -220,7 +241,7 @@ function nbOpen(note) {
   const n = nb.editing, fixed = n.kind !== "note";
   $("#nb-title").value = n.title; $("#nb-title").disabled = fixed; $("#nb-pin").checked = !!n.pinned; $("#nb-pin").parentElement.hidden = fixed;
   $("#nb-m-subject").innerHTML = `<option value="">General</option>` + d.subjects.map((s) => `<option value="${s.key}">${esc(s.name)}</option>`).join("");
-  $("#nb-m-level").innerHTML = `<option value="">Any level</option>` + d.levels.map((l) => `<option value="${l}">${LEVEL[l]}</option>`).join("");
+  $("#nb-m-level").innerHTML = `<option value="">Any level</option>` + d.levels.map((l) => `<option value="${esc(l)}">${LEVEL[l]}</option>`).join("");
   $("#nb-m-subject").value = n.subject; $("#nb-m-level").value = n.level;
   $("#nb-m-subject").disabled = $("#nb-m-level").disabled = fixed;
   $("#nb-m-kind").textContent = n.kind === "question" ? `Note on question ${n.number} (also shown in Practice and Subjects)` : n.kind === "subject" ? "Subject note" : "";
@@ -276,21 +297,21 @@ async function loadSettings() {
   settings = r.settings; options = r.options; settingsSubjects = r.subjects; options.data_file = r.data_file; applySettings();
 }
 function swatch(colors) {
-  return ["bg", "card", "soft", "accent", "fg"].map((c) => `<i style="background:${colors[c]}"></i>`).join("");
+  return ["bg", "card", "soft", "accent", "fg"].map((c) => `<i style="background:${esc(colors[c])}"></i>`).join("");
 }
 async function renderSettings(reload = true) {
   if (reload) await loadSettings();
   const sys = options.system_theme, th = options.themes;
   const cards = [["system", "System", `${th[sys.light].name} / ${th[sys.dark].name}`, th[darkQuery.matches ? sys.dark : sys.light].colors],
     ...Object.entries(th).map(([k, t]) => [k, t.name, t.kind, t.colors])];
-  $("#themes").innerHTML = cards.map(([k, name, sub, colors]) => `<button class="theme ${k === settings.theme ? "active" : ""}" data-theme-pick="${k}">
+  $("#themes").innerHTML = cards.map(([k, name, sub, colors]) => `<button class="theme ${k === settings.theme ? "active" : ""}" data-theme-pick="${esc(k)}">
     <div class="swatch">${swatch(colors)}</div>${esc(name)} <small>${esc(sub)}</small></button>`).join("");
   document.querySelectorAll("[data-theme-pick]").forEach((b) => b.onclick = () => saveSetting({theme: b.dataset.themePick}));
-  $("#font-sizes").innerHTML = Object.keys(options.font_sizes).map((f) => `<button class="${f === settings.font_size ? "active" : ""}" data-size-pick="${f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("");
+  $("#font-sizes").innerHTML = Object.keys(options.font_sizes).map((f) => `<button class="${f === settings.font_size ? "active" : ""}" data-size-pick="${esc(f)}">${esc(f[0].toUpperCase() + f.slice(1))}</button>`).join("");
   document.querySelectorAll("[data-size-pick]").forEach((b) => b.onclick = () => saveSetting({font_size: b.dataset.sizePick}));
   $("#model").innerHTML = Object.entries(options.models).map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join("");
-  $("#effort").innerHTML = options.efforts.map((e) => `<option value="${e}">${e}</option>`).join("");
-  $("#window").innerHTML = options.estimate_windows.map((w) => `<option value="${w}">last ${w} days</option>`).join("");
+  $("#effort").innerHTML = options.efforts.map((e) => `<option value="${esc(e)}">${esc(e)}</option>`).join("");
+  $("#window").innerHTML = options.estimate_windows.map((w) => `<option value="${esc(w)}">last ${esc(w)} days</option>`).join("");
   $("#model").value = settings.model; $("#effort").value = settings.effort; $("#window").value = settings.estimate_window;
   $("#show-original").checked = settings.show_original; $("#data-file").innerHTML = `<bdi dir="ltr">${esc(options.data_file)}</bdi>`; $("#data-file").title = options.data_file;
   $("#model").onchange = () => saveSetting({model: $("#model").value});
@@ -333,7 +354,7 @@ async function renderEditor() {
   const o = await api("/api/overview");
   if (!o.subjects.find((s) => s.key === edSubject)) edSubject = o.subjects[0]?.key;
   $("#ed-subjects").innerHTML = o.subjects.map((s) => `<div class="sub"><button class="name ${s.key === edSubject ? "active" : ""}" data-key="${s.key}">${esc(s.name)}</button>
-    <button class="mv link" data-up="${s.key}" title="Move up">↑</button><button class="mv link" data-down="${s.key}" title="Move down">↓</button></div>`).join("");
+    <button class="mv link" data-up="${esc(s.key)}" title="Move up">↑</button><button class="mv link" data-down="${esc(s.key)}" title="Move down">↓</button></div>`).join("");
   document.querySelectorAll("#ed-subjects .name").forEach((b) => b.onclick = () => { edSubject = b.dataset.key; renderEditor(); });
   document.querySelectorAll("[data-up]").forEach((b) => b.onclick = async () => { await edOp({op: "move_subject", key: b.dataset.up, direction: "up"}); renderEditor(); });
   document.querySelectorAll("[data-down]").forEach((b) => b.onclick = async () => { await edOp({op: "move_subject", key: b.dataset.down, direction: "down"}); renderEditor(); });
@@ -346,15 +367,15 @@ async function renderEditorSubject() {
     <button class="link" id="ed-del-subject">Delete subject</button></div>`;
   for (const [lk, qs] of Object.entries(s.levels)) {
     h += `<div class="ed-level"><div class="lh"><h2>${LEVEL[lk]} <span class="muted small">${Object.keys(qs).length}</span></h2>
-      <button class="link" data-del-level="${lk}">Delete level</button></div>`;
+      <button class="link" data-del-level="${esc(lk)}">Delete level</button></div>`;
     for (const [n, q] of Object.entries(qs)) {
-      h += `<div class="ed-q" data-n="${esc(n)}"><div class="top"><span class="dot ${q.grade}"></span><span>${esc(n)}</span><span>${GRADE[q.grade]}${q.history.length ? ` · ${q.history.length} answer${q.history.length > 1 ? "s" : ""}` : ""}</span>
+      h += `<div class="ed-q" data-n="${esc(n)}"><div class="top"><span class="dot ${cls(q.grade)}"></span><span>${esc(n)}</span><span>${GRADE[q.grade]}${q.history.length ? ` · ${q.history.length} answer${q.history.length > 1 ? "s" : ""}` : ""}</span>
         <span class="sp"></span><select data-move="${esc(n)}">${levels.map((l) => `<option value="${l}" ${l === lk ? "selected" : ""}>${LEVEL[l]}</option>`).join("")}</select>
         <button class="link" data-del-q="${esc(n)}">Delete</button></div>
         <textarea rows="2" data-field="question">${esc(q.question)}</textarea>
         <input data-field="question_en" placeholder="English wording (filled by Claude when first asked)" value="${esc(q.question_en || "")}"></div>`;
     }
-    h += `<div class="add-row"><input data-new-q="${lk}" placeholder="New ${LEVEL[lk]} question"><button class="ghost" data-add-q="${lk}">Add</button></div></div>`;
+    h += `<div class="add-row"><input data-new-q="${esc(lk)}" placeholder="New ${LEVEL[lk]} question"><button class="ghost" data-add-q="${esc(lk)}">Add</button></div></div>`;
   }
   h += `<div class="add-row" style="margin-top:22px"><input id="ed-new-level" placeholder="New level (e.g. specialist)"><button class="ghost" id="ed-add-level">Add level</button></div>
     <p class="muted small">Grades and answers are not edited here: they only come from graded answers.</p>`;
@@ -362,10 +383,10 @@ async function renderEditorSubject() {
   $("#ed-name").onchange = async () => { await edOp({op: "rename_subject", key: edSubject, name: $("#ed-name").value}); renderEditor(); };
   $("#ed-del-subject").onclick = async () => { if (!confirm(`Delete the subject "${s.name}"?`)) return; await edOp({op: "delete_subject", key: edSubject}); edSubject = null; renderEditor(); };
   document.querySelectorAll("[data-del-level]").forEach((b) => b.onclick = async () => { if (!confirm(`Delete the level ${LEVEL[b.dataset.delLevel]}?`)) return; await edOp({op: "delete_level", subject: edSubject, level: b.dataset.delLevel}); renderEditorSubject(); });
-  document.querySelectorAll(".ed-q [data-field]").forEach((f) => f.onchange = () => edOp({op: "update_question", number: f.closest(".ed-q").dataset.n, [f.dataset.field]: f.value}));
-  document.querySelectorAll("[data-move]").forEach((sel) => sel.onchange = async () => { await edOp({op: "move_question", number: sel.dataset.move, level: sel.value}); renderEditorSubject(); });
-  document.querySelectorAll("[data-del-q]").forEach((b) => b.onclick = async () => { if (!confirm(`Delete ${b.dataset.delQ}?`)) return; await edOp({op: "delete_question", number: b.dataset.delQ}); renderEditorSubject(); });
-  document.querySelectorAll("[data-add-q]").forEach((b) => b.onclick = async () => { const inp = document.querySelector(`[data-new-q="${b.dataset.addQ}"]`);
+  document.querySelectorAll(".ed-q [data-field]").forEach((f) => f.onchange = () => edOp({op: "update_question", number: f.closest(".ed-q").dataset.n, subject: edSubject, [f.dataset.field]: f.value}));
+  document.querySelectorAll("[data-move]").forEach((sel) => sel.onchange = async () => { await edOp({op: "move_question", number: sel.dataset.move, subject: edSubject, level: sel.value}); renderEditorSubject(); });
+  document.querySelectorAll("[data-del-q]").forEach((b) => b.onclick = async () => { if (!confirm(`Delete ${b.dataset.delQ}?`)) return; await edOp({op: "delete_question", number: b.dataset.delQ, subject: edSubject}); renderEditorSubject(); });
+  document.querySelectorAll("[data-add-q]").forEach((b) => b.onclick = async () => { const inp = document.querySelector(`[data-new-q="${CSS.escape(b.dataset.addQ)}"]`);
     if (!inp.value.trim()) return; await edOp({op: "add_question", subject: edSubject, level: b.dataset.addQ, question: inp.value}); renderEditorSubject(); });
   $("#ed-add-level").onclick = async () => { if (!$("#ed-new-level").value.trim()) return; await edOp({op: "add_level", subject: edSubject, level: $("#ed-new-level").value}); renderEditorSubject(); };
 }
@@ -413,7 +434,7 @@ async function renderJournal(reload = false) {
     const counts = {}; d.answers.forEach((a) => counts[a.grade] = (counts[a.grade] || 0) + 1);
     const sections = [...new Set(d.answers.map((a) => a.section))];
     $("#jr-filters").innerHTML = `<button data-g="all" class="${jr.grade === "all" ? "active" : ""}">All <span class="muted">${d.answers.length}</span></button>`
-      + Object.keys(GRADE).filter((g) => counts[g]).map((g) => `<button data-g="${g}" class="${jr.grade === g ? "active" : ""}"><span class="dot ${g}"></span>${GRADE[g]} <span class="muted">${counts[g]}</span></button>`).join("")
+      + Object.keys(GRADE).filter((g) => counts[g]).map((g) => `<button data-g="${esc(g)}" class="${jr.grade === g ? "active" : ""}"><span class="dot ${cls(g)}"></span>${GRADE[g]} <span class="muted">${counts[g]}</span></button>`).join("")
       + `<select id="jr-section"><option value="all">All subjects and sections</option>${sections.map((x) => `<option ${x === jr.section ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`
       + `<select id="jr-level"><option value="all">All levels</option>${["junior", "mid_senior", "senior", "specialist"].map((l) => `<option value="${l}" ${l === jr.level ? "selected" : ""}>${LEVEL[l]}</option>`).join("")}</select>`;
     document.querySelectorAll("#jr-filters [data-g]").forEach((b) => b.onclick = () => { jr.grade = b.dataset.g; renderJournal(); });
@@ -422,8 +443,8 @@ async function renderJournal(reload = false) {
     const list = d.answers.filter((a) => (jr.grade === "all" || a.grade === jr.grade) && (jr.section === "all" || a.section === jr.section) && (jr.level === "all" || a.level === jr.level)
       && hit(q, a.question, a.answer, a.note, a.id, a.section));
     $("#jr-count").textContent = `${list.length} answers`;
-    $("#jr-body").innerHTML = list.map((a) => `<div class="entry"><div class="eh"><span class="dot ${a.grade}"></span><b>${GRADE[a.grade] || esc(a.result)}</b>
-      <span>${esc(a.id)}</span><span>${a.date || "undated"}</span><span>${esc(a.section)}</span>${a.level ? `<span>${LEVEL[a.level]}</span>` : ""}${a.source === "app" ? '<span class="chip">in the app</span>' : ""}</div>
+    $("#jr-body").innerHTML = list.map((a) => `<div class="entry"><div class="eh"><span class="dot ${cls(a.grade)}"></span><b>${GRADE[a.grade]}</b>
+      <span>${esc(a.id)}</span><span>${esc(a.date || "undated")}</span><span>${esc(a.section)}</span>${a.level ? `<span>${LEVEL[a.level]}</span>` : ""}${a.source === "app" ? '<span class="chip">in the app</span>' : ""}</div>
       <div class="q">${esc(a.question)}</div>${a.answer ? `<div class="a">“${esc(a.answer)}”</div>` : ""}
       ${a.note ? `<div class="n md">${md(a.note)}</div>` : ""}</div>`).join("") || '<p class="muted">Nothing found.</p>';
   } else if (jr.tab === "log") {

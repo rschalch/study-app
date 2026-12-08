@@ -214,3 +214,6 @@ textarea.code{overflow-x:auto}
 @media (max-width:820px){.nb-edit{grid-template-columns:1fr}}
 .nb-empty{column-span:all;break-inside:avoid}
 .nb-grid:has(.nb-empty){columns:auto}
+
+/* The hidden attribute always wins over layout rules (display:grid/flex/inline-block) */
+[hidden]{display:none !important}
